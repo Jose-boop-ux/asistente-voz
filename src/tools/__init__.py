@@ -1,4 +1,5 @@
-from tools import calculadora, tiempo  # noqa: F401 (registran las herramientas)
+from tools import busqueda, calculadora, tiempo
 from tools.registro import HERRAMIENTAS
 
-__all__ = ["HERRAMIENTAS"]
+# Importar estos módulos registra sus herramientas en HERRAMIENTAS.
+__all__ = ["HERRAMIENTAS", "busqueda", "calculadora", "tiempo"]

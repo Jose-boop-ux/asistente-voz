@@ -6,9 +6,11 @@ from database.db import (
     iniciar_bd,
     obtener_historial,
 )
+from errores import clasificar_error
 from logger import obtener_logger
 from services.elevenlabs_service import hablar, transcribir
 from services.gemini_service import Cerebro
+from voz_local import decir_local
 
 log = obtener_logger("asistente")
 
@@ -19,6 +21,21 @@ MAX_ERRORES_SEGUIDOS = 3
 def es_salida(texto: str) -> bool:
     """Indica si el texto es una despedida."""
     return texto.lower().strip(" .,!¡¿?") in PALABRAS_SALIDA
+
+
+def decir(texto: str) -> None:
+    """Dice el texto con ElevenLabs; si falla, usa la voz local de Windows."""
+    try:
+        hablar(texto)
+    except Exception:
+        log.exception("Falló la voz de ElevenLabs; uso la voz local")
+        decir_local(texto)
+
+
+def avisar(mensaje: str) -> None:
+    """Muestra un mensaje y lo dice en voz alta."""
+    print(f"Asistente: {mensaje}")
+    decir(mensaje)
 
 
 def cargar_contexto() -> list[dict]:
@@ -44,13 +61,13 @@ def procesar_turno(cerebro: Cerebro, sesion_id: int) -> bool:
     guardar_mensaje(sesion_id, "usuario", texto)
 
     if es_salida(texto):
-        hablar("Hasta luego.")
+        decir("Hasta luego.")
         return False
 
     respuesta = cerebro.responder(texto)
     print(f"Asistente: {respuesta}")
     guardar_mensaje(sesion_id, "asistente", respuesta)
-    hablar(respuesta)
+    decir(respuesta)
     return True
 
 
@@ -65,7 +82,7 @@ def main() -> None:
     )
 
     cerebro = Cerebro(contexto)
-    hablar("Hola, soy tu asistente de voz. ¿En qué te puedo ayudar?")
+    avisar("Hola, soy tu asistente de voz. ¿En qué te puedo ayudar?")
 
     errores_seguidos = 0
     continuar = True
@@ -74,12 +91,13 @@ def main() -> None:
         try:
             continuar = procesar_turno(cerebro, sesion_id)
             errores_seguidos = 0
-        except Exception:
+        except Exception as error:
             errores_seguidos += 1
             log.exception("Error en el turno (%s seguidos)", errores_seguidos)
-            print("Hubo un problema. Revisa tu conexión e intenta de nuevo.")
-            if errores_seguidos >= MAX_ERRORES_SEGUIDOS:
-                print("Demasiados errores seguidos. Cerrando el asistente.")
+            mensaje, cerrar = clasificar_error(error)
+            avisar(mensaje)
+            if cerrar or errores_seguidos >= MAX_ERRORES_SEGUIDOS:
+                print("Cerrando el asistente.")
                 break
 
     log.info("Sesión %s terminada", sesion_id)
