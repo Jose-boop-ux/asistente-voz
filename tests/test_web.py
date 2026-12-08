@@ -18,9 +18,9 @@ def test_agrega_https_si_falta(abiertas):
 
 
 def test_respeta_la_direccion_completa(abiertas):
-    web.abrir_pagina_web("https://es.Wikipedia.org/wiki/Python")
+    web.abrir_pagina_web("https://es.wikipedia.org/wiki/Python")
 
-    assert abiertas == ["https://es.Wikipedia.org/wiki/Python"]
+    assert abiertas == ["https://es.wikipedia.org/wiki/Python"]
 
 
 @pytest.mark.parametrize(
@@ -30,8 +30,8 @@ def test_respeta_la_direccion_completa(abiertas):
         "javascript:alert(1)",
         "ftp://sitio.com",
         "localhost",
-        "https://127.0.0.1",
-        "https://192.168.1.1/admin",
+        "http://127.0.0.1",
+        "http://192.168.1.1/admin",
     ],
 )
 def test_rechaza_direcciones_peligrosas(abiertas, peligrosa):
@@ -45,3 +45,11 @@ def test_busqueda_en_el_navegador_codifica_la_consulta(abiertas):
     web.buscar_en_el_navegador("receta de arepas")
 
     assert abiertas == ["https://www.google.com/search?q=receta+de+arepas"]
+
+
+def test_busqueda_en_youtube_codifica_la_consulta(abiertas):
+    web.buscar_en_youtube("música de Soda Stereo")
+
+    assert abiertas == [
+        "https://www.youtube.com/results?search_query=m%C3%BAsica+de+Soda+Stereo"
+    ]

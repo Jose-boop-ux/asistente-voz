@@ -1,4 +1,5 @@
 from audio.microfono import grabar
+from comandos import resolver_comando
 from config import MENSAJES_CONTEXTO
 from database.db import (
     crear_sesion,
@@ -64,7 +65,12 @@ def procesar_turno(cerebro: Cerebro, sesion_id: int) -> bool:
         decir("Hasta luego.")
         return False
 
-    respuesta = cerebro.responder(texto)
+    respuesta = resolver_comando(texto)
+    if respuesta is not None:
+        log.info("Orden resuelta localmente, sin consultar a Gemini")
+    else:
+        respuesta = cerebro.responder(texto)
+
     print(f"Asistente: {respuesta}")
     guardar_mensaje(sesion_id, "asistente", respuesta)
     decir(respuesta)

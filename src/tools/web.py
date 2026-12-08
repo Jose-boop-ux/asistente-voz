@@ -63,3 +63,18 @@ def buscar_en_el_navegador(consulta: str) -> dict:
     url = f"https://www.google.com/search?q={quote_plus(consulta)}"
     webbrowser.open(url)
     return {"abierta": url}
+
+
+@herramienta
+def buscar_en_youtube(consulta: str) -> dict:
+    """Abre en el navegador los resultados de YouTube para una búsqueda.
+
+    Úsala cuando el usuario pida buscar o poner un video, canción o
+    canal en YouTube.
+
+    Args:
+        consulta: Lo que se quiere buscar en YouTube.
+    """
+    url = f"https://www.youtube.com/results?search_query={quote_plus(consulta)}"
+    webbrowser.open(url)
+    return {"abierta": url}
