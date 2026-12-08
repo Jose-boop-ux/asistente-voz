@@ -22,6 +22,14 @@ UMBRAL_MINIMO = 600
 MENSAJES_CONTEXTO = 10
 MAX_BUSQUEDAS_SESION = 5
 
+APLICACIONES_PERMITIDAS = {
+    "calculadora": ["calc.exe"],
+    "bloc de notas": ["notepad.exe"],
+    "paint": ["mspaint.exe"],
+    "explorador de archivos": ["explorer.exe"],
+    "chrome": [r"C:\ProgramFiles\Google\Chrome\Application\chrome.exe"],
+}
+
 PROMPT_SISTEMA = (
     "Eres un asistente de voz amable que habla español. "
     "Responde de forma breve y natural, en maximo de frases. "

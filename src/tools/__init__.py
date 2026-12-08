@@ -1,5 +1,12 @@
-from tools import busqueda, calculadora, tiempo
+from tools import aplicaciones, busqueda, calculadora, tiempo, volumen
 from tools.registro import HERRAMIENTAS
 
 # Importar estos módulos registra sus herramientas en HERRAMIENTAS.
-__all__ = ["HERRAMIENTAS", "busqueda", "calculadora", "tiempo"]
+__all__ = [
+    "HERRAMIENTAS",
+    "aplicaciones",
+    "busqueda",
+    "calculadora",
+    "tiempo",
+    "volumen",
+]
