@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from audio.microfono import grabar
 from comandos import resolver_comando
 from config import MENSAJES_CONTEXTO
@@ -17,6 +19,21 @@ log = obtener_logger("asistente")
 
 PALABRAS_SALIDA = {"salir", "adiós", "adios", "chao", "hasta luego"}
 MAX_ERRORES_SEGUIDOS = 3
+MENSAJE_MODO_LOCAL = (
+    "Llegué al límite de consultas. Sigo atendiendo órdenes locales, "
+    "como abrir programas."
+)
+MENSAJE_SOLO_LOCAL = (
+    "Mi cerebro en la nube llegó a su límite, pero puedo ejecutar órdenes "
+    "como abrir programas."
+)
+
+
+@dataclass
+class Estado:
+    """Datos que cambian durante la sesión."""
+
+    nube_agotada: bool = False
 
 
 def es_salida(texto: str) -> bool:
@@ -49,8 +66,11 @@ def cargar_contexto() -> list[dict]:
     ]
 
 
-def procesar_turno(cerebro: Cerebro, sesion_id: int) -> bool:
+def procesar_turno(
+    cerebro: Cerebro, sesion_id: int, estado: Estado | None = None
+) -> bool:
     """Ejecuta un turno completo. Devuelve False si el usuario quiere salir."""
+    estado = estado or Estado()
     audio = grabar()
     texto = transcribir(audio) if audio else ""
 
@@ -68,6 +88,9 @@ def procesar_turno(cerebro: Cerebro, sesion_id: int) -> bool:
     respuesta = resolver_comando(texto)
     if respuesta is not None:
         log.info("Orden resuelta localmente, sin consultar a Gemini")
+    elif estado.nube_agotada:
+        avisar(MENSAJE_SOLO_LOCAL)
+        return True
     else:
         respuesta = cerebro.responder(texto)
 
@@ -88,6 +111,7 @@ def main() -> None:
     )
 
     cerebro = Cerebro(contexto)
+    estado = Estado()
     avisar("Hola, soy tu asistente de voz. ¿En qué te puedo ayudar?")
 
     errores_seguidos = 0
@@ -95,14 +119,20 @@ def main() -> None:
 
     while continuar:
         try:
-            continuar = procesar_turno(cerebro, sesion_id)
+            continuar = procesar_turno(cerebro, sesion_id, estado)
             errores_seguidos = 0
         except Exception as error:
+            log.exception("Error en el turno")
+            mensaje, cuota_agotada = clasificar_error(error)
+            if cuota_agotada:
+                estado.nube_agotada = True
+                errores_seguidos = 0
+                avisar(MENSAJE_MODO_LOCAL)
+                continue
+
             errores_seguidos += 1
-            log.exception("Error en el turno (%s seguidos)", errores_seguidos)
-            mensaje, cerrar = clasificar_error(error)
             avisar(mensaje)
-            if cerrar or errores_seguidos >= MAX_ERRORES_SEGUIDOS:
+            if errores_seguidos >= MAX_ERRORES_SEGUIDOS:
                 print("Cerrando el asistente.")
                 break
 

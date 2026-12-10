@@ -1,4 +1,5 @@
 import io
+import re
 
 import numpy as np
 import sounddevice as sd
@@ -14,15 +15,24 @@ from config import (
 
 _client = ElevenLabs(api_key=ELEVENLABS_API_KEY)
 
+_RE_EVENTOS_SONOROS = re.compile(r"\([^)]*\)|\[[^\]]*\]|\*[^*]*\*")
+
+
+def limpiar_transcripcion(texto: str) -> str:
+    """Quita etiquetas de sonido como (ruido) o [música] y deja lo hablado."""
+    sin_etiquetas = _RE_EVENTOS_SONOROS.sub(" ", texto)
+    limpio = " ".join(sin_etiquetas.split())
+    return limpio if re.search(r"\w", limpio) else ""
+
 
 def transcribir(audio_wav: bytes) -> str:
-    """Convierte audio WAV en texto (español)."""
+    """Convierte audio WAV en texto (español), sin etiquetas de ruido."""
     resultado = _client.speech_to_text.convert(
         file=io.BytesIO(audio_wav),
         model_id=STT_MODEL_ID,
         language_code="spa",
     )
-    return resultado.text.strip()
+    return limpiar_transcripcion(resultado.text)
 
 
 def hablar(texto: str) -> None:

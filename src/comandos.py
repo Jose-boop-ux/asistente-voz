@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from collections.abc import Callable
 
 from tools.aplicaciones import abrir_aplicacion
 from tools.calculadora import calcular
@@ -11,7 +12,9 @@ from tools.web import (
     buscar_en_youtube,
 )
 
-MAX_PALABRAS = 12
+Orden = Callable[[], str]
+
+MAX_PALABRAS = 14
 
 SITIOS = {
     "youtube": "youtube.com",
@@ -29,10 +32,18 @@ SITIOS = {
     "traductor": "translate.google.com",
 }
 
+VERBOS_ABRIR = ("abre", "abrir", "abreme", "ejecuta", "ejecutar", "lanza", "lanzar")
 VERBOS_VIDEO = ("busca", "buscar", "pon", "poner", "reproduce", "reproducir")
 VERBOS_SUBIR = ("sube", "subir", "aumenta", "aumentar")
 VERBOS_BAJAR = ("baja", "bajar", "reduce", "reducir", "disminuye", "disminuir")
 VERBOS_SILENCIO = ("silencia", "silenciar", "mutea", "mutear")
+VERBOS_CONOCIDOS = (
+    *VERBOS_ABRIR,
+    *VERBOS_VIDEO,
+    *VERBOS_SUBIR,
+    *VERBOS_BAJAR,
+    *VERBOS_SILENCIO,
+)
 
 PUNTOS_POCO = 6
 PUNTOS_NORMAL = 10
@@ -89,6 +100,9 @@ _RE_CALCULO = re.compile(
 _RE_SOLO_MATEMATICA = re.compile(r"^[\d\s+\-*/().]+$")
 _RE_NAVEGADOR = re.compile(
     r"^(?:busca|buscar)\s+en\s+(?:el\s+navegador|google)\s+(.+)$"
+)
+_RE_CONECTORES = re.compile(
+    r"\s+(?:y luego|y despues|y tambien|y ademas|luego|despues|y)\s+"
 )
 
 
@@ -155,7 +169,12 @@ def _puntos_de_volumen(t: str) -> int:
     return PUNTOS_NORMAL
 
 
-def _orden_youtube(t: str) -> str | None:
+def _decir_fecha() -> str:
+    datos = obtener_fecha_hora()
+    return f"Hoy es {datos['dia_semana']} {datos['fecha']}."
+
+
+def _orden_youtube(t: str) -> Orden | None:
     palabras = t.split()
     if "youtube" not in palabras or palabras[0] not in VERBOS_VIDEO:
         return None
@@ -166,13 +185,16 @@ def _orden_youtube(t: str) -> str | None:
     if not consulta:
         return None
 
-    resultado = buscar_en_youtube(consulta)
-    if "error" in resultado:
-        return "No pude abrir YouTube."
-    return f"Buscando {consulta} en YouTube."
+    def ejecutar() -> str:
+        resultado = buscar_en_youtube(consulta)
+        if "error" in resultado:
+            return "No pude abrir YouTube."
+        return f"Buscando {consulta} en YouTube."
+
+    return ejecutar
 
 
-def _orden_abrir(t: str) -> str | None:
+def _orden_abrir(t: str) -> Orden | None:
     coincidencia = _RE_ABRIR.match(t)
     if not coincidencia:
         return None
@@ -181,54 +203,66 @@ def _orden_abrir(t: str) -> str | None:
     if not objetivo or " y " in f" {objetivo} ":
         return None
 
-    sitio = SITIOS.get(objetivo)
-    if sitio is None and _RE_DOMINIO.match(objetivo):
-        sitio = objetivo
-    if sitio:
-        resultado = abrir_pagina_web(sitio)
+    def ejecutar() -> str:
+        sitio = SITIOS.get(objetivo)
+        if sitio is None and _RE_DOMINIO.match(objetivo):
+            sitio = objetivo
+        if sitio:
+            resultado = abrir_pagina_web(sitio)
+            if "error" in resultado:
+                return "No pude abrir esa página."
+            return f"Abriendo {objetivo}."
+
+        resultado = abrir_aplicacion(objetivo)
         if "error" in resultado:
-            return "No pude abrir esa página."
-        return f"Abriendo {objetivo}."
+            sugerencias = resultado.get("sugerencias") or []
+            if sugerencias:
+                opciones = " o ".join(sugerencias)
+                return f"No encontré {objetivo}. ¿Quisiste decir {opciones}?"
+            return f"No encontré {objetivo} en este equipo."
+        return f"Abriendo {resultado.get('abierta', objetivo)}."
 
-    resultado = abrir_aplicacion(objetivo)
-    if "error" in resultado:
-        sugerencias = resultado.get("sugerencias") or []
-        if sugerencias:
-            return f"No encontré {objetivo}. ¿Quisiste decir {' o '.join(sugerencias)}?"
-        return f"No encontré {objetivo} en este equipo."
-    return f"Abriendo {resultado.get('abierta', objetivo)}."
+    return ejecutar
 
 
-def _orden_volumen(t: str) -> str | None:
+def _orden_volumen(t: str) -> Orden | None:
     primera = t.split()[0]
 
     if primera in VERBOS_SILENCIO or t.startswith("quita el sonido"):
-        resultado = ajustar_volumen("silenciar", 0)
-        if "error" in resultado:
-            return "No pude cambiar el volumen."
-        return "Listo, alterné el silencio."
+
+        def silenciar() -> str:
+            resultado = ajustar_volumen("silenciar", 0)
+            if "error" in resultado:
+                return "No pude cambiar el volumen."
+            return "Listo, alterné el silencio."
+
+        return silenciar
 
     sube = primera in VERBOS_SUBIR
     baja = primera in VERBOS_BAJAR
     if not (sube or baja) or not re.search(r"\b(?:volumen|sonido|audio)\b", t):
         return None
 
-    resultado = ajustar_volumen("subir" if sube else "bajar", _puntos_de_volumen(t))
-    if "error" in resultado:
-        return "No pude cambiar el volumen."
-    return "Subiendo el volumen." if sube else "Bajando el volumen."
+    puntos = _puntos_de_volumen(t)
+
+    def ajustar() -> str:
+        resultado = ajustar_volumen("subir" if sube else "bajar", puntos)
+        if "error" in resultado:
+            return "No pude cambiar el volumen."
+        return "Subiendo el volumen." if sube else "Bajando el volumen."
+
+    return ajustar
 
 
-def _orden_hora_fecha(t: str) -> str | None:
+def _orden_hora_fecha(t: str) -> Orden | None:
     if t in FRASES_HORA:
-        return _hora_hablada(obtener_fecha_hora()["hora"])
+        return lambda: _hora_hablada(obtener_fecha_hora()["hora"])
     if t in FRASES_FECHA:
-        datos = obtener_fecha_hora()
-        return f"Hoy es {datos['dia_semana']} {datos['fecha']}."
+        return _decir_fecha
     return None
 
 
-def _orden_calculo(t: str) -> str | None:
+def _orden_calculo(t: str) -> Orden | None:
     coincidencia = _RE_CALCULO.match(t)
     if not coincidencia:
         return None
@@ -243,22 +277,29 @@ def _orden_calculo(t: str) -> str | None:
     if not es_cuenta or not _RE_SOLO_MATEMATICA.match(expresion):
         return None
 
-    resultado = calcular(expresion)
-    if "error" in resultado:
-        return "No se puede calcular eso."
-    return f"El resultado es {_formatear_numero(resultado['resultado'])}."
+    def ejecutar() -> str:
+        resultado = calcular(expresion)
+        if "error" in resultado:
+            return "No se puede calcular eso."
+        return f"El resultado es {_formatear_numero(resultado['resultado'])}."
+
+    return ejecutar
 
 
-def _orden_navegador(t: str) -> str | None:
+def _orden_navegador(t: str) -> Orden | None:
     coincidencia = _RE_NAVEGADOR.match(t)
     if not coincidencia:
         return None
 
     consulta = coincidencia.group(1)
-    resultado = buscar_en_el_navegador(consulta)
-    if "error" in resultado:
-        return "No pude abrir el navegador."
-    return f"Buscando {consulta} en Google."
+
+    def ejecutar() -> str:
+        resultado = buscar_en_el_navegador(consulta)
+        if "error" in resultado:
+            return "No pude abrir el navegador."
+        return f"Buscando {consulta} en Google."
+
+    return ejecutar
 
 
 REGLAS = (
@@ -271,6 +312,39 @@ REGLAS = (
 )
 
 
+def _interpretar(t: str) -> Orden | None:
+    """Devuelve la orden que corresponde a la frase, sin ejecutarla."""
+    for regla in REGLAS:
+        orden = regla(t)
+        if orden is not None:
+            return orden
+    return None
+
+
+def _interpretar_compuesta(t: str) -> list[Orden] | None:
+    """Entiende frases como 'abre YouTube y la página de Wikipedia'.
+
+    Solo devuelve algo si TODAS las partes se entienden, para no dejar
+    una orden a medias.
+    """
+    partes = [p.strip() for p in _RE_CONECTORES.split(t) if p.strip()]
+    if len(partes) < 2:
+        return None
+
+    primera = partes[0].split()[0]
+    verbo = primera if primera in VERBOS_ABRIR else None
+
+    ordenes = []
+    for parte in partes:
+        orden = _interpretar(parte)
+        if orden is None and verbo and parte.split()[0] not in VERBOS_CONOCIDOS:
+            orden = _interpretar(f"{verbo} {parte}")
+        if orden is None:
+            return None
+        ordenes.append(orden)
+    return ordenes
+
+
 def resolver_comando(texto: str) -> str | None:
     """Ejecuta la orden si es una conocida y devuelve lo que hay que decir.
 
@@ -280,8 +354,11 @@ def resolver_comando(texto: str) -> str | None:
     if not t or len(t.split()) > MAX_PALABRAS:
         return None
 
-    for regla in REGLAS:
-        respuesta = regla(t)
-        if respuesta is not None:
-            return respuesta
-    return None
+    orden = _interpretar(t)
+    if orden is not None:
+        return orden()
+
+    ordenes = _interpretar_compuesta(t)
+    if not ordenes:
+        return None
+    return " ".join(orden() for orden in ordenes)

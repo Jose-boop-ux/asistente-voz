@@ -44,6 +44,7 @@ def llamadas(monkeypatch):
             "Busca en YouTube recetas de arepas",
             [("youtube", "recetas de arepas")],
         ),
+        ("Busca en YouTube Tom y Jerry", [("youtube", "tom y jerry")]),
         ("Reproduce un video de gatos en YouTube", [("youtube", "gatos")]),
         (
             "Busca en Google clima en Maracay",
@@ -53,6 +54,14 @@ def llamadas(monkeypatch):
         ("Baja un poco el volumen", [("volumen", "bajar", 6)]),
         ("Sube mucho el volumen", [("volumen", "subir", 30)]),
         ("Silencia el sonido", [("volumen", "silenciar", 0)]),
+        (
+            "Abre YouTube y la página de Wikipedia",
+            [("web", "youtube.com"), ("web", "es.wikipedia.org")],
+        ),
+        (
+            "Abre Chrome y la calculadora",
+            [("app", "chrome"), ("app", "calculadora")],
+        ),
     ],
 )
 def test_las_ordenes_se_resuelven_localmente(llamadas, frase, esperado):
@@ -76,6 +85,12 @@ def test_las_ordenes_se_resuelven_localmente(llamadas, frase, esperado):
 def test_lo_demas_se_deja_para_gemini(llamadas, frase):
     assert comandos.resolver_comando(frase) is None
     assert llamadas == []
+
+
+def test_una_orden_compuesta_responde_por_cada_parte(llamadas):
+    respuesta = comandos.resolver_comando("Abre YouTube y la página de Wikipedia")
+
+    assert respuesta == "Abriendo youtube. Abriendo wikipedia."
 
 
 @pytest.mark.parametrize(
@@ -144,3 +159,23 @@ def test_main_usa_el_enrutador_antes_de_gemini(monkeypatch):
     assert continuar is True
     assert dichas == ["Abriendo chrome."]
     assert guardados == [("usuario", "Abre Chrome"), ("asistente", "Abriendo chrome.")]
+
+
+def test_sin_cuota_solo_atiende_ordenes_locales(monkeypatch):
+    class CerebroProhibido:
+        def responder(self, texto):
+            raise AssertionError("No debía consultar a Gemini")
+
+    dichas = []
+    monkeypatch.setattr(main, "grabar", lambda: b"audio")
+    monkeypatch.setattr(main, "transcribir", lambda audio: "Cuéntame un chiste")
+    monkeypatch.setattr(main, "resolver_comando", lambda texto: None)
+    monkeypatch.setattr(main, "hablar", dichas.append)
+    monkeypatch.setattr(main, "guardar_mensaje", lambda *argumentos: None)
+
+    continuar = main.procesar_turno(
+        CerebroProhibido(), 1, main.Estado(nube_agotada=True)
+    )
+
+    assert continuar is True
+    assert dichas == [main.MENSAJE_SOLO_LOCAL]

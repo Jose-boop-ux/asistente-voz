@@ -17,6 +17,7 @@ BLOQUE_SEGUNDOS = 0.1
 BLOQUE_MUESTRAS = int(SAMPLE_RATE * BLOQUE_SEGUNDOS)
 BLOQUES_CALIBRACION = 3
 BLOQUES_PREVIOS = 3
+BLOQUES_VOZ_MINIMOS = 2
 
 
 def _volumen(bloque: np.ndarray) -> float:
@@ -37,7 +38,8 @@ def _a_wav(muestras: np.ndarray) -> bytes:
 def grabar() -> bytes | None:
     """Graba hasta que dejas de hablar.
 
-    Devuelve el audio en formato WAV, o None si no se detectó voz.
+    Devuelve el audio en formato WAV, o None si no se detectó voz o si
+    solo hubo un ruido muy corto, como un golpe o un chasquido.
     """
     print("Escuchando... habla ahora.")
 
@@ -51,6 +53,7 @@ def grabar() -> bytes | None:
     umbral = UMBRAL_MINIMO
     hablando = False
     silencios = 0
+    con_voz = 0
 
     with sd.InputStream(
         samplerate=SAMPLE_RATE,
@@ -75,19 +78,24 @@ def grabar() -> bytes | None:
                 previos.append(bloque)
                 if volumen > umbral:
                     hablando = True
+                    con_voz = 1
                     grabado.extend(previos)
                 elif numero >= max_bloques_espera:
                     return None
                 continue
 
             grabado.append(bloque)
-            silencios = silencios + 1 if volumen < umbral else 0
+            if volumen < umbral:
+                silencios += 1
+            else:
+                silencios = 0
+                con_voz += 1
             if silencios >= bloques_silencio_max:
                 break
             if len(grabado) >= max_bloques_grabacion:
                 break
 
-    if not hablando:
+    if not hablando or con_voz < BLOQUES_VOZ_MINIMOS:
         return None
 
     print("Grabación terminada.")
